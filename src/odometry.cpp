@@ -1,10 +1,13 @@
 // WHILL の motor_speed_ts（左右輪の並進速度 [km/h]、Vector3Stamped）を
 // 車体の速度 v, omega に換算し、タイムスタンプを付けて配信する。
 //
-//   出力 /wheelchair/odom : nav_msgs/Odometry         （twist のみ。pose は使わない）
+//   入力 motor_speed_ts : geometry_msgs/Vector3Stamped（車椅子の /Drp5_whill_<色>/whill_node/motor_speed_ts に remap する）
+//   出力 odom           : nav_msgs/Odometry          （twist のみ。pose は使わない。/wheelchair/odom に remap する）
 //
-// パラメータの既定値はこのコードにある（パラメータファイルはこのパッケージに置かない。2026-11-11 に param/odometry.yaml をやめた）。
-// 車椅子ごとの値（input_topic_name など）は localization_bringup の param/<env>/whill_odometry.yaml。
+// トピックは相対名で、起動するときに remap する（localization_bringup は param/<env>/env.yaml の remappings、
+// 単体の launch/odometry.launch.py は引数 motor_speed_topic）。
+// パラメータの既定値はこのコードにある（パラメータファイルはこのパッケージに置かない）。
+// 車椅子ごとの値は localization_bringup の param/<env>/whill_odometry.yaml。
 
 #include <memory>
 #include <string>
@@ -20,8 +23,12 @@ public:
   WhillOdometry()
   : Node("whill_odometry")
   {
-    const auto topic = declare_parameter<std::string>(
-      "input_topic_name", "/Drp5_whill_red/whill_node/motor_speed_ts");
+    // やめたパラメータ。宣言していないので読まれない。気づけるように WARN を出す
+    if (get_node_parameters_interface()->get_parameter_overrides().count("input_topic_name") > 0) {
+      RCLCPP_WARN(
+        get_logger(), "Parameter \"input_topic_name\" was removed. Remap motor_speed_ts instead "
+        "(localization_bringup: remappings in env.yaml). It is ignored.");
+    }
     // true: 入力の header.stamp（ラズパイの時計）を使う、false: 受信時刻を付ける
     use_stamped_input_ = declare_parameter<bool>("use_stamped_input", true);
     tread_width_ = declare_parameter<double>("tread_width", 0.495);
@@ -35,10 +42,12 @@ public:
     sign_l_ = sign[0];
     sign_r_ = sign[1];
 
-    odom_pub_ = create_publisher<nav_msgs::msg::Odometry>("/wheelchair/odom", 10);
+    odom_pub_ = create_publisher<nav_msgs::msg::Odometry>("odom", 10);
     // whill_node の publisher は RELIABLE なので既定の QoS で接続できる
     sub_ = create_subscription<geometry_msgs::msg::Vector3Stamped>(
-      topic, 10, std::bind(&WhillOdometry::motorSpeedReceived, this, std::placeholders::_1));
+      "motor_speed_ts", 10, std::bind(&WhillOdometry::motorSpeedReceived, this, std::placeholders::_1));
+    RCLCPP_INFO(
+      get_logger(), "input: %s, output: %s", sub_->get_topic_name(), odom_pub_->get_topic_name());
   }
 
 private:
